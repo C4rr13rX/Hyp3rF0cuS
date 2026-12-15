@@ -151,6 +151,26 @@ For expensive evaluators, pass `evaluate_batch` or `preview_batch` in addition t
 
 See [research credits, method details and measured outcomes](docs/RESEARCH.md).
 
+## Correct a cheap preview with earlier measurements
+
+Use one `ResidualMemory` per task with stable units. Each row describes a candidate change relative to its parent. Use scaled edits, signed metric changes and positive loss weights. Lower scores are better.
+
+```python
+from hyp3rf0cus import ResidualMemory
+
+memory = ResidualMemory([1.0])
+edits = [[1.0], [-1.0]]
+forecast = [[0.2], [-0.2]]
+preview = [[0.1], [-0.1]]
+for batch in range(4):
+    scores = memory.predict(edits, forecast, preview)
+    # Replace these toy measurements with results for evaluated rows only.
+    memory.observe(edits, forecast, preview, [[0.4], [-0.4]])
+assert abs(scores[0] - 0.4) < 0.001
+```
+
+The first three batches use the preview alone. The next predictions use up to 32 completed batches. Three cosine similarities compare edit direction, preview and forecast. Relative age favors recent examples. A local ridge fit estimates the weighted preview error. The similarity weights are fixed by formula. Compare against `mode="recent"`, `"uniform"` and `"shuffled"` on the same proposals. Check final outcomes separately before letting predictions steer search. Keep validation measurements out of memory.
+
 ## Credits and research lineage
 
 Hyp3rF0cu$ is developed under **[C4rr13rX](https://github.com/C4rr13rX)**. The optional [W1z4rDV1510n](https://github.com/C4rr13rX/W1z4rDV1510n) brain and its multi-pool runtime are a separate C4rr13rX project. The public implementation here uses original code. The publications below informed the design, comparisons and experiments. Their authors do not endorse this project.
@@ -167,6 +187,8 @@ Hyp3rF0cu$ is developed under **[C4rr13rX](https://github.com/C4rr13rX)**. The o
 
 ### Prediction, memory and feedback research
 
+- **Arthur E. Hoerl and Robert W. Kennard** - [Ridge regression](https://doi.org/10.1080/00401706.1970.10488634). Stabilizing the fit when predictors overlap.
+- **William S. Cleveland and Susan J. Devlin** - [Locally weighted regression](https://doi.org/10.1080/01621459.1988.10478639). Fitting a separate correction near each query.
 - **Dzmitry Bahdanau, Kyunghyun Cho and Yoshua Bengio** — [Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473). Learning which earlier inputs matter to a prediction.
 - **Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser and Illia Polosukhin** — [Attention Is All You Need](https://arxiv.org/abs/1706.03762). Comparing evidence through multiple attention heads.
 - **Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Carbonell, Quoc V. Le and Ruslan Salakhutdinov** — [Transformer-XL](https://arxiv.org/abs/1901.02860). Carrying context forward and representing relative position.
