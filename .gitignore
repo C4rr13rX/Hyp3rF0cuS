@@ -1,0 +1,22 @@
+# Default-deny publication. Local research, data, tools and binaries stay private.
+/*
+!/.gitignore
+!/README.md
+!/WIZARD-LICENSE.txt
+!/pyproject.toml
+!/hyp3rf0cus/
+!/tests/
+!/.github/
+!/docs/
+**/__pycache__/
+*.pyc
+*.env
+*.exe
+*.dll
+*.sqlite
+*.jsonl
+*.mp3
+*.wav
+*.bin
+*.onnx
+*.wbrain
