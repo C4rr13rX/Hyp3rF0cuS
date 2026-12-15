@@ -122,3 +122,67 @@ The optional wiring experiment consumes six named specialist vote streams. It ev
 ## Development
 
 Use `python -m pip install -e .` for an editable checkout. Run the tests and both examples before submitting changes. CI runs the default, node-free checks on Python 3.11 and 3.13. Keep private adapters, traces, datasets, credentials, checkpoints and executables outside the package.
+
+## Automatic selection by scope
+
+Use [ScopePolicy](hyp3rf0cus/scopes.py) when an operator helps some tasks and hurts others. Each record supplies categorical features available before a run, a matched trial ID, and lower-is-better losses measured under the same budget. Choose features meaningful to your task. Include a version when changing the evaluator or budget.
+
+```python
+from hyp3rf0cus import ScopePolicy
+
+def records(start):
+    for trial in range(start, start + 10):
+        for mode in ("smooth", "irregular"):
+            yield dict(scope={"mode": mode}, trial=trial,
+                       losses={"baseline": 2, "challenger": 1 if mode == "smooth" else 3})
+
+policy = ScopePolicy().fit(records(0), records(10))
+assert policy.choose({"mode": "smooth"}) == "challenger"
+assert policy.choose({"mode": "irregular"}) == "baseline"
+assert policy.choose({"mode": "new"}) == "baseline"
+policy.observe({"mode": "smooth"}, trial=20, baseline=2, candidate=1)
+```
+
+Map the returned name to an approved option set before calling optimize. The [paired benchmark](benchmarks/paired.py) provides a complete example. Scope matching is exact. At least eight matched trials, a 70% win rate and positive mean and median improvements are required in both stages by default. A failed confirmation keeps the baseline. Use a separate final test to report the result. For ongoing use, pass matched checks to observe. An invalid result or a full eight-trial window with a nonpositive mean or median gain suspends that rule. Keep a versioned trial log outside the library and refit on new evidence. There is no background collection.
+
+Two optional proposal controls default to off. Set `differential=True` to explore differences between elite candidates. Set `quadratic=True` for a tightly checked stationary-point proposal on problems with up to 24 parameters and no metric limits. These controls were evaluated separately. Combinations require their own evidence.
+
+For expensive evaluators, pass `evaluate_batch` or `preview_batch` in addition to the corresponding single-candidate callable. Each batch callback receives a list of parameter dictionaries and returns exactly one measurement dictionary per candidate in input order. A batch replaces the corresponding scalar calls. The counters still count candidates. Verify equivalence before relying on a faster backend.
+
+See [research credits, method details and measured outcomes](docs/RESEARCH.md).
+
+## Credits and research lineage
+
+Hyp3rF0cu$ is developed under **[C4rr13rX](https://github.com/C4rr13rX)**. The optional [W1z4rDV1510n](https://github.com/C4rr13rX/W1z4rDV1510n) brain and its multi-pool runtime are a separate C4rr13rX project. The public implementation here uses original code. The publications below informed the design, comparisons and experiments. Their authors do not endorse this project.
+
+### Optimization and evaluation
+
+- **Lin Xu, Frank Hutter, Holger H. Hoos and Kevin Leyton-Brown** — [SATzilla](https://doi.org/10.1613/jair.2490). Choosing a method based on the current problem.
+- **Ke Li, Álvaro Fialho, Sam Kwong and Qingfu Zhang** — [Adaptive operator selection with bandits](https://doi.org/10.1109/TEVC.2013.2239648). Assigning credit to competing search operators.
+- **Kenneth V. Price, Rainer M. Storn and Jouni A. Lampinen** — [Differential Evolution](https://doi.org/10.1007/3-540-31306-0). Proposing moves from population differences.
+- **Jingqiao Zhang and Arthur C. Sanderson** — [JADE](https://doi.org/10.1109/TEVC.2009.2014613). Using strong candidates to guide population search.
+- **M. J. D. Powell** — [BOBYQA](https://optimization-online.org/wp-content/uploads/2010/05/2616.pdf). Local quadratic approximations and bounded moves.
+- **Julian Blank and Kalyanmoy Deb** — [pymoo](https://doi.org/10.1109/ACCESS.2020.2990567) and its [population evaluation documentation](https://www.pymoo.org/interface/problem.html). Batch evaluation of candidates.
+- **H. H. Rosenbrock** — [The curved valley test function](https://doi.org/10.1093/comjnl/3.3.175) used in the demo.
+
+### Prediction, memory and feedback research
+
+- **Dzmitry Bahdanau, Kyunghyun Cho and Yoshua Bengio** — [Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473). Learning which earlier inputs matter to a prediction.
+- **Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser and Illia Polosukhin** — [Attention Is All You Need](https://arxiv.org/abs/1706.03762). Comparing evidence through multiple attention heads.
+- **Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Carbonell, Quoc V. Le and Ruslan Salakhutdinov** — [Transformer-XL](https://arxiv.org/abs/1901.02860). Carrying context forward and representing relative position.
+- **Urvashi Khandelwal, Omer Levy, Dan Jurafsky, Luke Zettlemoyer and Mike Lewis** — [Generalization through Memorization](https://arxiv.org/abs/1911.00172). Retrieving similar historical cases alongside a model forecast.
+
+<details>
+<summary>Additional background reviewed during design</summary>
+
+- **Mark Herbster and Manfred K. Warmuth** — [Tracking the Best Expert](https://doi.org/10.1023/A:1007424614876). Prediction under changing expert performance.
+- **Pierre Gaillard, Gilles Stoltz and Tim van Erven** — [A second-order bound with excess losses](https://proceedings.mlr.press/v35/gaillard14.html). Comparing prediction strategies by their relative losses.
+- **Ryoji Tanabe and Alex Fukunaga** — [Success-history based parameter adaptation for differential evolution](https://www.metahack.org/CEC2013-SHADE.pdf). Learning from past search outcomes.
+- **Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever and Dario Amodei** — [Language Models are Few-Shot Learners](https://arxiv.org/abs/2005.14165). Prediction with contextual examples.
+- **Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, Tom Hennigan, Eric Noland, Katie Millican, George van den Driessche, Bogdan Damoc, Aurelia Guy, Simon Osindero, Karen Simonyan, Erich Elsen, Jack W. Rae, Oriol Vinyals and Laurent Sifre** — [Training Compute-Optimal Large Language Models](https://arxiv.org/abs/2203.15556). Balancing data and computation.
+
+</details>
+
+### Software
+
+Thanks to the [Python](https://www.python.org/) community, [NumPy contributors](https://numpy.org/), [threadpoolctl maintainers](https://github.com/joblib/threadpoolctl), [setuptools maintainers](https://setuptools.pypa.io/), [Black contributors](https://github.com/psf/black) and the maintainers of [actions/checkout](https://github.com/actions/checkout) and [actions/setup-python](https://github.com/actions/setup-python). See [research notes](docs/RESEARCH.md) for implementation differences and scope limits.

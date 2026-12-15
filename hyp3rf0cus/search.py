@@ -80,6 +80,44 @@ POOLS = [
 ]
 
 
+def quadratic_move(X, target, center, radius):
+    """Fit signed differences and check the most recent quarter before proposing."""
+    n = len(center)
+    columns = n + n * (n + 1) // 2
+    if n > 24 or len(X) < 2 * columns or X.shape[1] != columns:
+        return None
+    split = 3 * len(X) // 4
+    beta, _, rank, _ = np.linalg.lstsq(X[:split], target[:split], rcond=1e-9)
+    if rank != columns:
+        return None
+    for rows in (slice(None, split), slice(split, None)):
+        residual = np.linalg.norm(X[rows] @ beta - target[rows])
+        if residual >= 1e-7 * np.linalg.norm(target[rows]):
+            return None
+    upper = np.zeros((n, n))
+    upper[np.triu_indices(n)] = beta[n:]
+    hessian = upper + upper.T
+    curvature = np.linalg.eigvalsh(hessian)
+    if curvature[0] <= max(0.0, 1e-9 * curvature[-1]):
+        return None
+    step = np.linalg.solve(hessian, -beta[:n]) - center
+    length = np.linalg.norm(step)
+    if not np.isfinite(length) or length < 1e-12:
+        return None
+    point = np.clip(center + step * min(1.0, radius / length), 0.0, 1.0)
+    if np.array_equal(point, center):
+        return None
+    return point, beta
+
+
+def _evaluate(points, decode, single, batch):
+    inputs = [decode(x) for x in points]
+    values = list(batch(inputs)) if batch is not None else [single(x) for x in inputs]
+    if len(values) != len(inputs):
+        raise ValueError("Batch must return one result per candidate, in order")
+    return values
+
+
 def optimize(
     bounds,
     objective,
@@ -92,10 +130,21 @@ def optimize(
     population=16,
     brain=None,
     strategy="adaptive",
+    evaluate_batch=None,
+    preview_batch=None,
+    quadratic=False,
+    differential=False,
 ):
     """Minimize a callable over named continuous bounds. Return a JSON-friendly audit."""
     if not bounds or population < 6 or generations < 1:
         raise ValueError("Invalid search dimensions")
+    if preview_batch is not None and preview is None:
+        raise ValueError("A batch preview requires a preview callback")
+    allow_model = (
+        quadratic
+        and len(bounds) <= 24
+        and all(m.limit is None for m in objective.metrics.values())
+    )
     if strategy not in ("adaptive", "random", "regression", "preview"):
         raise ValueError("Unknown strategy")
     if strategy == "preview" and not preview:
@@ -119,11 +168,13 @@ def optimize(
     changes = []
     outcomes = []
     memory = []
+    donor_rng = np.random.default_rng(seed + 1) if differential else None
     stalls = 0
     best = None
     q = population // 3
     for gen in range(generations):
         key = None
+        proposal = None
         if gen == 0 or strategy == "random":
             pop = rng.random((population, n))
             source = "random"
@@ -133,14 +184,30 @@ def optimize(
             pool = np.where(rng.random(a.shape) < 0.5, a, b) + rng.normal(
                 0, scale, a.shape
             )
+            if differential:
+                # Keep half the proposals unchanged and use measured elite differences for the rest.
+                size = len(pool) // 2
+                left = donor_rng.integers(q, size=size)
+                right = (left + donor_rng.integers(1, q, size=size)) % q
+                scale_d = donor_rng.uniform(0.35, 0.95, (size, 1))
+                anchor = elite[donor_rng.integers(max(1, q // 3), size=size)]
+                steps = anchor + scale_d * (elite[left] - elite[right])
+                pool[:size] = steps + donor_rng.normal(0, 0.0005, steps.shape)
             pool = np.clip(pool, 0, 1)
             # Use a measured elite as the reference for every edit, even a failed edit.
             if changes:
                 X, Y = np.vstack(changes[-8:]), np.vstack(outcomes[-8:])
                 slope = np.linalg.solve(X.T @ X + 0.01 * np.eye(X.shape[1]), X.T @ Y)
+                if allow_model and strategy != "preview":
+                    proposal = quadratic_move(X, Y @ objective.weights, elite[0], scale)
+                    if proposal is not None:
+                        pool[0], coefficients = proposal
+                        a[0] = elite[0]
                 predicted = (features(pool) - features(a)) @ slope
                 projected = predicted + a_values(a, elite, elite_y)
                 rank = projected @ objective.weights
+                if proposal is not None:
+                    rank = features(pool) @ coefficients
                 limits = np.array(
                     [
                         (
@@ -159,9 +226,9 @@ def optimize(
             chosen = regression
             source = "regression" if changes else "explore"
             if preview and strategy != "regression":
+                previews = _evaluate(pool, decode, preview, preview_batch)
                 coarse = sorted(
-                    range(len(pool)),
-                    key=lambda i: objective.rank(preview(decode(pool[i]))),
+                    range(len(pool)), key=lambda i: objective.rank(previews[i])
                 )
                 if strategy == "preview" or not changes:
                     chosen = coarse
@@ -196,7 +263,7 @@ def optimize(
             pop = np.vstack([pool[ids], rng.random((explore, n))])
             parents = np.vstack([a[ids], np.repeat(elite[:1], explore, axis=0)])
             prior = a_values(parents, elite, elite_y)
-        measured = [evaluate(decode(x)) for x in pop]
+        measured = _evaluate(pop, decode, evaluate, evaluate_batch)
         y = np.array([objective.vector(r) for r in measured])
         ranks = [objective.rank(r) for r in measured]
         idx = min(range(population), key=ranks.__getitem__)
@@ -212,6 +279,7 @@ def optimize(
         record = dict(
             generation=gen,
             source=source,
+            quadratic_proposed=proposal is not None,
             best=best["rank"],
             calls=(gen + 1) * population,
             previews=(
