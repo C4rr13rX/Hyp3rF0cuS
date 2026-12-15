@@ -171,6 +171,24 @@ assert abs(scores[0] - 0.4) < 0.001
 
 The first three batches use the preview alone. The next predictions use up to 32 completed batches. Three cosine similarities compare edit direction, preview and forecast. Relative age favors recent examples. A local ridge fit estimates the weighted preview error. The similarity weights are fixed by formula. Compare against `mode="recent"`, `"uniform"` and `"shuffled"` on the same proposals. Check final outcomes separately before letting predictions steer search. Keep validation measurements out of memory.
 
+### Preserve context across trials
+
+An identical move can have opposite effects at two starting points. Two previews with the same mean can also disagree across groups. Pass optional `parents` and `groups` to both methods to retain these differences.
+
+```python
+from hyp3rf0cus import ResidualMemory
+
+model = ResidualMemory([1])
+inputs = ([[1], [1]], [[0], [0]], [[0], [0]])
+context = dict(parents=[[-1], [0]], groups=[[[1], [-1]], [[-1], [1]]])
+for _ in range(3):
+    model.observe(*inputs, [[-1], [1]], **context)
+left, right = model.predict(*inputs, **context)
+assert left < 0 < right
+```
+
+Use the same scales and group order throughout. Parents have the shape of the edits. Groups have axes for trial, group and metric. Their unweighted mean must equal the preview. Only include information available before the decision. The correction fits changes in pairwise products of coordinates and deviations from group means. Similarity still uses the original three inputs. For d coordinates, parent interactions add d(d+1)/2 columns to the local regression. Test each input separately and together on later data. Larger fits can become slower or less accurate with limited history.
+
 ## Credits and research lineage
 
 Hyp3rF0cu$ is developed under **[C4rr13rX](https://github.com/C4rr13rX)**. The optional [W1z4rDV1510n](https://github.com/C4rr13rX/W1z4rDV1510n) brain and its multi-pool runtime are a separate C4rr13rX project. The public implementation here uses original code. The publications below informed the design, comparisons and experiments. Their authors do not endorse this project.

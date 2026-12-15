@@ -33,3 +33,35 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.observe([[1]], [[1]], [[1]], [[np.inf]])
         self.assertEqual(model.generation, 1)
+
+    def test_parent_changes_the_effect_of_the_same_move(self):
+        model = ResidualMemory([1])
+        args = ([[1], [1]], [[0], [0]], [[0], [0]])
+        context = dict(parents=[[-1], [0]])
+        for _ in range(3):
+            model.observe(*args, [[-1], [1]], **context)
+        np.testing.assert_allclose(model.predict(*args, **context), [-1, 1], atol=0.003)
+        with self.assertRaises(ValueError):
+            model.predict(*args)
+
+    def test_group_information_survives_equal_means(self):
+        model = ResidualMemory([1])
+        args = ([[1], [1]], [[0], [0]], [[0], [0]])
+        context = dict(groups=[[[1], [-1]], [[-1], [1]]])
+        for _ in range(3):
+            model.observe(*args, [[1], [-1]], **context)
+        np.testing.assert_allclose(model.predict(*args, **context), [1, -1], atol=0.001)
+        for group in ([], [[[1], [0]], [[0], [0]]], np.zeros((2, 3, 1))):
+            with self.assertRaises(ValueError):
+                model.predict(*args, groups=group)
+
+    def test_combined_schema_stable_after_invalid_observation(self):
+        model = ResidualMemory([1])
+        args = ([[1, 0]], [[0]], [[0]])
+        ctx = dict(parents=[[2, 1]], groups=[[[1], [-1]]])
+        with self.assertRaises(ValueError):
+            model.observe(*args, [[np.nan]], **ctx)
+        self.assertIsNone(model.schema)
+        model.observe(*args, [[2]], **ctx)
+        self.assertEqual(model.past[0][0].shape, (1, 9))
+        np.testing.assert_allclose(model.past[0][0][0, -3:], [1.5, 0.3, 0])
