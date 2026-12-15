@@ -208,3 +208,5 @@ Hyp3rF0cu$ is developed under **[C4rr13rX](https://github.com/C4rr13rX)**. The o
 ### Software
 
 Thanks to the [Python](https://www.python.org/) community, [NumPy contributors](https://numpy.org/), [threadpoolctl maintainers](https://github.com/joblib/threadpoolctl), [setuptools maintainers](https://setuptools.pypa.io/), [Black contributors](https://github.com/psf/black) and the maintainers of [actions/checkout](https://github.com/actions/checkout) and [actions/setup-python](https://github.com/actions/setup-python). See [research notes](docs/RESEARCH.md) for implementation differences and scope limits.
+
+External evaluation also used [scikit-learn](https://jmlr.org/papers/v12/pedregosa11a.html). Credit to Fabian Pedregosa, Gaël Varoquaux, Alexandre Gramfort, Vincent Michel, Bertrand Thirion, Olivier Grisel, Mathieu Blondel, Peter Prettenhofer, Ron Weiss, Vincent Dubourg, Jake Vanderplas, Alexandre Passos, David Cournapeau, Matthieu Brucher, Matthieu Perrot, Édouard Duchesnay and the [scikit-learn contributors](https://github.com/scikit-learn/scikit-learn/graphs/contributors). The package runs without scikit-learn.
